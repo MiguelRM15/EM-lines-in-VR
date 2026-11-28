@@ -9,16 +9,18 @@
   #toggle{position:absolute;top:8px;left:8px;z-index:20;padding:10px 14px;
       font-size:15px;border:none;border-radius:8px;background:#1565ff;color:#fff;
       box-shadow:0 2px 6px rgba(0,0,0,.3)}
-  #ui{position:absolute;top:52px;left:8px;width:250px;max-height:70%;overflow:auto;
-      background:rgba(255,255,255,.92);padding:8px;font-size:13px;z-index:10;
+  #ui{position:absolute;top:52px;left:8px;width:270px;max-height:75%;overflow:auto;
+      background:rgba(255,255,255,.93);padding:8px;font-size:13px;z-index:10;
       border-radius:8px;display:none}
   #ui.abierto{display:block}
   #ui label{display:block;margin:3px 0}
-  #ui input{width:60px}
-  #ui select{width:120px}
+  #ui input{width:62px}
+  #ui input[type=range]{width:120px}
+  #ui select{width:130px}
   #ui button{margin:3px 2px;padding:6px}
   .item{border-top:1px solid #999;padding:3px 0}
   .azul{color:#1565ff;font-weight:bold}.rojo{color:#d40000;font-weight:bold}
+  #resultado{margin-top:6px;padding:6px;background:#f3f3f3;border-radius:6px;font-size:12px}
 </style>
 <script type="importmap">
 {"imports":{
@@ -27,29 +29,40 @@
 </script>
 </head>
 <body>
-<button id="toggle">☰ Cargas</button>
+<button id="toggle">☰ Menú</button>
 <div id="ui">
   <b>Campo electromagnético</b><br>
   <span class="azul">Azul: campo eléctrico E</span><br>
   <span class="rojo">Rojo: campo magnético B</span>
   <hr>
+  <b>Añadir carga</b>
   <label>Tipo
     <select id="tipo"><option value="0">Puntual</option><option value="0.12">Esférica (R=0,12 m)</option></select></label>
-  <label>Carga q (±1…±5) <input id="q" type="number" value="2" step="0.5"></label>
+  <label>Carga q (µC) <input id="q" type="number" value="2" step="any"></label>
   <label>Posición x,y,z (m)<br>
     <input id="px" type="number" value="0" step="0.1">
     <input id="py" type="number" value="0" step="0.1">
     <input id="pz" type="number" value="0" step="0.1"></label>
-  <label>Velocidad vx,vy,vz (0–1)<br>
-    <input id="vx" type="number" value="0" step="0.1">
-    <input id="vy" type="number" value="0" step="0.1">
-    <input id="vz" type="number" value="0" step="0.1"></label>
+  <label>Velocidad vx,vy,vz (m/s)<br>
+    <input id="vx" type="number" value="0" step="any">
+    <input id="vy" type="number" value="0" step="any">
+    <input id="vz" type="number" value="0" step="any"></label>
   <label><input type="checkbox" id="sup" checked style="width:auto"> Superposición (campo total)</label>
+  <label><input type="checkbox" id="anim" checked style="width:auto"> Animar líneas</label>
+  <label>Velocidad animación <input type="range" id="vel" min="0.05" max="0.6" step="0.05" value="0.25"></label>
   <button id="add">Añadir carga</button>
   <button id="dipolo">Ejemplo: dipolo</button>
   <button id="clear">Borrar todo</button>
   <div id="lista"></div>
-  <small>Sin velocidad no hay campo magnético propio (B lo crean las cargas en movimiento).
+  <hr>
+  <b>Calcular campo en un punto</b>
+  <label>Punto x,y,z (m)<br>
+    <input id="cx" type="number" value="0.5" step="0.1">
+    <input id="cy" type="number" value="0" step="0.1">
+    <input id="cz" type="number" value="0" step="0.1"></label>
+  <button id="calc">Calcular E y B</button>
+  <div id="resultado">Pulsa «Calcular» para ver los valores.</div>
+  <small>B lo crean solo las cargas en movimiento (válido para v ≪ c).
   Esfera: carga uniforme en volumen.</small>
 </div>
 
@@ -61,7 +74,7 @@ import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 // ---------- Menú desplegable ----------
 const ui=document.getElementById('ui');
 const toggle=document.getElementById('toggle');
-if(innerWidth>700)ui.classList.add('abierto'); // abierto en ordenador, cerrado en móvil
+if(innerWidth>700)ui.classList.add('abierto');
 toggle.onclick=()=>ui.classList.toggle('abierto');
 
 const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});
@@ -80,6 +93,7 @@ const dl=new THREE.DirectionalLight(0xffffff,1);dl.position.set(1,2,1);scene.add
 const world=new THREE.Group();scene.add(world);
 const fieldGroup=new THREE.Group();world.add(fieldGroup);
 const chargeGroup=new THREE.Group();world.add(chargeGroup);
+const sondaGroup=new THREE.Group();world.add(sondaGroup);
 
 document.body.appendChild(ARButton.createButton(renderer,{
   optionalFeatures:['dom-overlay'],
@@ -92,10 +106,10 @@ renderer.xr.addEventListener('sessionstart',()=>{
 renderer.xr.addEventListener('sessionend',()=>{world.position.set(0,0,0);world.scale.setScalar(1);});
 
 const AZUL=0x1565ff, ROJO=0xd40000;
-let cargas=[];
-const K=1, MU=1;
+let cargas=[];   // q en µC, pos en m, v en m/s
+const K=1, MU=1; // solo para dibujar líneas (importa la forma, no la escala)
 
-// ---------- Campos (unidades arbitrarias, solo importa la forma) ----------
+// ---------- Campos para dibujar (unidades arbitrarias) ----------
 function campoE(p,L){
   const E=new THREE.Vector3();
   for(const c of L){
@@ -116,6 +130,48 @@ function campoB(p,L){
   return B;
 }
 
+// ---------- Campo en un punto, en unidades del SI ----------
+const K_SI=8.9875517923e9;   // N·m²/C²
+const MU0_4PI=1e-7;          // T·m/A
+function campoSI(p){
+  const E=new THREE.Vector3(), B=new THREE.Vector3();
+  for(const c of cargas){
+    const q=c.q*1e-6; // µC → C
+    const r=p.clone().sub(c.pos), d=r.length();
+    if(d<1e-9)return null;
+    const f=(c.R>0&&d<c.R)?1/Math.pow(c.R,3):1/(d*d*d);
+    E.addScaledVector(r,K_SI*q*f);
+    if(c.v.lengthSq()>0)
+      B.addScaledVector(new THREE.Vector3().crossVectors(c.v,r),MU0_4PI*q*f);
+  }
+  return {E,B};
+}
+const sci=x=>(x===0?'0':x.toExponential(3));
+let puntoSonda=null;
+function calcular(){
+  const p=new THREE.Vector3(g('cx'),g('cy'),g('cz'));
+  puntoSonda=p;
+  const out=document.getElementById('resultado');
+  while(sondaGroup.children.length)sondaGroup.remove(sondaGroup.children[0]);
+  if(!cargas.length){out.textContent='Añade al menos una carga.';return;}
+  const res=campoSI(p);
+  if(!res){out.textContent='El punto coincide con una carga puntual: el campo no está definido.';return;}
+  const {E,B}=res;
+  const m=new THREE.Mesh(new THREE.SphereGeometry(0.015,16,16),
+    new THREE.MeshBasicMaterial({color:0xff00ff}));
+  m.position.copy(p);sondaGroup.add(m);
+  if(E.length()>0)sondaGroup.add(new THREE.ArrowHelper(E.clone().normalize(),p,0.25,AZUL,0.06,0.04));
+  if(B.length()>0)sondaGroup.add(new THREE.ArrowHelper(B.clone().normalize(),p,0.25,ROJO,0.06,0.04));
+  const vmax=Math.max(...cargas.map(c=>c.v.length()));
+  out.innerHTML=
+    `<b>Punto P(${p.x}, ${p.y}, ${p.z}) m</b><br>`+
+    `<span class="azul">E</span> = (${sci(E.x)}, ${sci(E.y)}, ${sci(E.z)}) N/C<br>`+
+    `|E| = <b>${sci(E.length())} N/C</b><br>`+
+    `<span class="rojo">B</span> = (${sci(B.x)}, ${sci(B.y)}, ${sci(B.z)}) T<br>`+
+    `|B| = <b>${sci(B.length())} T</b>`+
+    (vmax>3e7?'<br><i>Aviso: v &gt; 0,1c, la fórmula no relativista pierde precisión.</i>':'');
+}
+
 // ---------- Trazado de líneas (método del punto medio) ----------
 function trazar(fn,p0,dir,ds,max,stop){
   const pts=[p0.clone()];const p=p0.clone();
@@ -132,11 +188,62 @@ function trazar(fn,p0,dir,ds,max,stop){
   return pts;
 }
 
+// ---------- Animación: pulsos que recorren las líneas ----------
+let animLineas=[];      // {pts, cum, total, tag}
+let grupoPulsos=[];     // {mesh, arr:[{L,s0}]}
+let desp=0, lastT=null, animOn=true, velAnim=0.25;
+const dummy=new THREE.Object3D();
+const pulsoGeo=new THREE.SphereGeometry(0.014,10,10);
+
+function registraLinea(pts,tag){
+  const cum=[0];
+  for(let i=1;i<pts.length;i++)cum.push(cum[i-1]+pts[i].distanceTo(pts[i-1]));
+  animLineas.push({pts,cum,total:cum[cum.length-1],tag});
+}
+function crearPulsos(){
+  const grupos={azul:[],rojo:[]};
+  for(const L of animLineas){
+    if(L.total<0.05)continue;
+    const n=Math.max(1,Math.round(L.total/0.3));
+    for(let k=0;k<n;k++)grupos[L.tag].push({L,s0:(k+Math.random()*0.5)*L.total/n});
+  }
+  grupoPulsos=[];
+  for(const tag of ['azul','rojo']){
+    const arr=grupos[tag];if(!arr.length)continue;
+    const mesh=new THREE.InstancedMesh(pulsoGeo,
+      new THREE.MeshBasicMaterial({color:tag==='azul'?0x7fbcff:0xff8a8a}),arr.length);
+    mesh.frustumCulled=false;
+    fieldGroup.add(mesh);
+    grupoPulsos.push({mesh,arr});
+  }
+  actualizaPulsos();
+}
+const tmp=new THREE.Vector3();
+function posEnLinea(L,s,out){
+  const cum=L.cum;let lo=0,hi=cum.length-1;
+  while(hi-lo>1){const mid=(lo+hi)>>1;if(cum[mid]<=s)lo=mid;else hi=mid;}
+  const seg=(cum[hi]-cum[lo])||1;
+  out.lerpVectors(L.pts[lo],L.pts[hi],(s-cum[lo])/seg);
+}
+function actualizaPulsos(){
+  for(const {mesh,arr} of grupoPulsos){
+    for(let i=0;i<arr.length;i++){
+      const {L,s0}=arr[i];
+      const s=(((s0+desp)%L.total)+L.total)%L.total;
+      posEnLinea(L,s,tmp);
+      dummy.position.copy(tmp);dummy.updateMatrix();
+      mesh.setMatrixAt(i,dummy.matrix);
+    }
+    mesh.instanceMatrix.needsUpdate=true;
+  }
+}
+
 function dibujaLinea(pts,color,invertir){
   if(pts.length<3)return;
-  if(invertir)pts=pts.slice().reverse();
+  if(invertir)pts=pts.slice().reverse(); // ahora los puntos van en el sentido del campo
   const geo=new THREE.BufferGeometry().setFromPoints(pts);
   fieldGroup.add(new THREE.Line(geo,new THREE.LineBasicMaterial({color})));
+  registraLinea(pts,color===AZUL?'azul':'rojo');
   const cada=Math.max(12,Math.floor(pts.length/4));
   for(let i=Math.floor(cada/2);i<pts.length-1;i+=cada){
     const dir=pts[i+1].clone().sub(pts[i]).normalize();
@@ -160,6 +267,7 @@ function semillasEsfera(n){
 function reconstruir(){
   while(fieldGroup.children.length)fieldGroup.remove(fieldGroup.children[0]);
   while(chargeGroup.children.length)chargeGroup.remove(chargeGroup.children[0]);
+  animLineas=[];grupoPulsos=[];
 
   for(const c of cargas){
     const rad=c.R>0?c.R:0.03;
@@ -219,22 +327,24 @@ function reconstruir(){
       }
     }
   }
+  crearPulsos();
   actualizaLista();
+  if(puntoSonda)calcular();
 }
 
 function actualizaLista(){
   const l=document.getElementById('lista');l.innerHTML='';
   cargas.forEach((c,i)=>{
     const d=document.createElement('div');d.className='item';
-    d.innerHTML=`${c.R>0?'Esfera':'Puntual'} q=${c.q} en (${c.pos.x},${c.pos.y},${c.pos.z})`+
-      (c.v.lengthSq()?` v=(${c.v.x},${c.v.y},${c.v.z})`:'')+
+    d.innerHTML=`${c.R>0?'Esfera':'Puntual'} q=${c.q} µC en (${c.pos.x},${c.pos.y},${c.pos.z}) m`+
+      (c.v.lengthSq()?` v=(${c.v.x},${c.v.y},${c.v.z}) m/s`:'')+
       ` <button data-i="${i}">✕</button>`;
     l.appendChild(d);
   });
   l.querySelectorAll('button').forEach(b=>b.onclick=()=>{cargas.splice(+b.dataset.i,1);reconstruir();});
 }
 
-const g=id=>parseFloat(document.getElementById(id).value)||0;
+function g(id){return parseFloat(document.getElementById(id).value)||0;}
 function anadir(q,R,pos,v){
   cargas.push({q,R,pos:new THREE.Vector3(...pos),v:new THREE.Vector3(...v)});
   reconstruir();
@@ -247,16 +357,30 @@ document.getElementById('add').onclick=()=>{
 document.getElementById('dipolo').onclick=()=>{
   cargas=[];anadir(2,0,[-0.25,0,0],[0,0,0]);anadir(-2,0,[0.25,0,0],[0,0,0]);
 };
-document.getElementById('clear').onclick=()=>{cargas=[];reconstruir();};
+document.getElementById('clear').onclick=()=>{
+  cargas=[];puntoSonda=null;
+  while(sondaGroup.children.length)sondaGroup.remove(sondaGroup.children[0]);
+  document.getElementById('resultado').textContent='Pulsa «Calcular» para ver los valores.';
+  reconstruir();
+};
+document.getElementById('calc').onclick=calcular;
 document.getElementById('sup').onchange=reconstruir;
+document.getElementById('anim').onchange=e=>{animOn=e.target.checked;};
+document.getElementById('vel').oninput=e=>{velAnim=parseFloat(e.target.value);};
 
-anadir(2,0,[0,0,0],[0,0.5,0]);
+// Ejemplo inicial: carga de 2 µC moviéndose a 1·10^6 m/s en el eje y
+anadir(2,0,[0,0,0],[0,1e6,0]);
 
 addEventListener('resize',()=>{
   camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();
   renderer.setSize(innerWidth,innerHeight);
 });
-renderer.setAnimationLoop(()=>{
+renderer.setAnimationLoop((t)=>{
+  if(lastT!==null&&animOn){
+    desp+=Math.min((t-lastT)/1000,0.1)*velAnim; // avance en metros
+    actualizaPulsos();
+  }
+  lastT=t;
   if(!renderer.xr.isPresenting)controls.update();
   renderer.render(scene,camera);
 });
