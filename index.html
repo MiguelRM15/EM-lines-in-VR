@@ -5,22 +5,74 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Campo electromagnético en RA</title>
 <style>
-  body{margin:0;overflow:hidden;font-family:sans-serif}
-  #toggle{position:absolute;top:8px;left:8px;z-index:20;padding:10px 14px;
-      font-size:15px;border:none;border-radius:8px;background:#1565ff;color:#fff;
-      box-shadow:0 2px 6px rgba(0,0,0,.3)}
-  #ui{position:absolute;top:52px;left:8px;width:270px;max-height:75%;overflow:auto;
-      background:rgba(255,255,255,.93);padding:8px;font-size:13px;z-index:10;
-      border-radius:8px;display:none}
+  :root{
+    --azul:#4da3ff; --rojo:#ff6b6b; --fondo:rgba(18,24,38,.88);
+    --tarjeta:rgba(255,255,255,.07); --borde:rgba(255,255,255,.14);
+    --texto:#eaf0fb; --suave:#9fb0cc;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;overflow:hidden;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+
+  /* Botón del menú */
+  #toggle{position:absolute;top:10px;left:10px;z-index:20;padding:10px 16px;
+      font-size:15px;font-weight:600;border:none;border-radius:999px;
+      background:linear-gradient(135deg,#2f7bff,#1b4fd8);color:#fff;
+      box-shadow:0 4px 14px rgba(21,101,255,.45);cursor:pointer}
+  #toggle:active{transform:scale(.96)}
+
+  /* Panel */
+  #ui{position:absolute;top:58px;left:10px;width:min(92vw,330px);max-height:calc(100% - 76px);
+      overflow-y:auto;padding:12px;z-index:10;display:none;
+      background:var(--fondo);color:var(--texto);font-size:13px;
+      border:1px solid var(--borde);border-radius:16px;
+      box-shadow:0 10px 30px rgba(0,0,0,.4);
+      -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
   #ui.abierto{display:block}
-  #ui label{display:block;margin:3px 0}
-  #ui input{width:62px}
-  #ui input[type=range]{width:120px}
-  #ui select{width:130px}
-  #ui button{margin:3px 2px;padding:6px}
-  .item{border-top:1px solid #999;padding:3px 0}
-  .azul{color:#1565ff;font-weight:bold}.rojo{color:#d40000;font-weight:bold}
-  #resultado{margin-top:6px;padding:6px;background:#f3f3f3;border-radius:6px;font-size:12px}
+  #ui::-webkit-scrollbar{width:6px}
+  #ui::-webkit-scrollbar-thumb{background:rgba(255,255,255,.25);border-radius:3px}
+
+  .titulo{font-size:16px;font-weight:700;margin:0 0 4px}
+  .leyenda{display:flex;gap:8px;margin-bottom:10px}
+  .chip{flex:1;padding:6px 8px;border-radius:8px;font-size:12px;font-weight:600;text-align:center}
+  .chip.e{background:rgba(77,163,255,.18);color:var(--azul);border:1px solid rgba(77,163,255,.5)}
+  .chip.b{background:rgba(255,107,107,.18);color:var(--rojo);border:1px solid rgba(255,107,107,.5)}
+
+  .card{background:var(--tarjeta);border:1px solid var(--borde);border-radius:12px;
+        padding:10px;margin-bottom:10px}
+  .card h3{margin:0 0 8px;font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:var(--suave)}
+
+  .campo{display:block;margin-bottom:8px}
+  .campo>span{display:block;font-size:12px;color:var(--suave);margin-bottom:3px}
+  .fila3{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+
+  input[type=number],select{width:100%;padding:7px 8px;font-size:14px;color:var(--texto);
+      background:rgba(0,0,0,.35);border:1px solid var(--borde);border-radius:8px;outline:none}
+  input[type=number]:focus,select:focus{border-color:var(--azul);box-shadow:0 0 0 2px rgba(77,163,255,.3)}
+  select option{color:#000}
+
+  .check{display:flex;align-items:center;gap:8px;margin:6px 0;cursor:pointer}
+  .check input{width:18px;height:18px;accent-color:#2f7bff}
+  input[type=range]{width:100%;accent-color:#2f7bff}
+
+  .botones{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+  button.btn{flex:1;padding:9px 10px;font-size:13px;font-weight:600;border:none;
+      border-radius:10px;color:#fff;cursor:pointer;min-width:90px}
+  button.btn:active{transform:scale(.97)}
+  .btn.primario{background:linear-gradient(135deg,#2f7bff,#1b4fd8)}
+  .btn.verde{background:linear-gradient(135deg,#27b57a,#168a5b)}
+  .btn.gris{background:rgba(255,255,255,.14)}
+  .btn.peligro{background:linear-gradient(135deg,#e5484d,#b02a2f)}
+
+  #lista:empty{display:none}
+  .item{display:flex;justify-content:space-between;align-items:center;gap:6px;
+        padding:6px 8px;margin-top:6px;background:rgba(0,0,0,.28);border-radius:8px;font-size:12px}
+  .item button{border:none;background:rgba(255,255,255,.15);color:#fff;border-radius:6px;
+        width:24px;height:24px;cursor:pointer;flex-shrink:0}
+
+  #resultado{margin-top:8px;padding:8px;background:rgba(0,0,0,.4);border:1px solid var(--borde);
+        border-radius:8px;font-family:ui-monospace,Consolas,monospace;font-size:12px;line-height:1.5}
+  .azul{color:var(--azul);font-weight:700}.rojo{color:var(--rojo);font-weight:700}
+  small{color:var(--suave);line-height:1.4;display:block}
 </style>
 <script type="importmap">
 {"imports":{
@@ -31,37 +83,58 @@
 <body>
 <button id="toggle">☰ Menú</button>
 <div id="ui">
-  <b>Campo electromagnético</b><br>
-  <span class="azul">Azul: campo eléctrico E</span><br>
-  <span class="rojo">Rojo: campo magnético B</span>
-  <hr>
-  <b>Añadir carga</b>
-  <label>Tipo
-    <select id="tipo"><option value="0">Puntual</option><option value="0.12">Esférica (R=0,12 m)</option></select></label>
-  <label>Carga q (µC) <input id="q" type="number" value="2" step="any"></label>
-  <label>Posición x,y,z (m)<br>
-    <input id="px" type="number" value="0" step="0.1">
-    <input id="py" type="number" value="0" step="0.1">
-    <input id="pz" type="number" value="0" step="0.1"></label>
-  <label>Velocidad vx,vy,vz (m/s)<br>
-    <input id="vx" type="number" value="0" step="any">
-    <input id="vy" type="number" value="0" step="any">
-    <input id="vz" type="number" value="0" step="any"></label>
-  <label><input type="checkbox" id="sup" checked style="width:auto"> Superposición (campo total)</label>
-  <label><input type="checkbox" id="anim" checked style="width:auto"> Animar flechas</label>
-  <label>Velocidad animación <input type="range" id="vel" min="0.05" max="0.6" step="0.05" value="0.25"></label>
-  <button id="add">Añadir carga</button>
-  <button id="dipolo">Ejemplo: dipolo</button>
-  <button id="clear">Borrar todo</button>
-  <div id="lista"></div>
-  <hr>
-  <b>Calcular campo en un punto</b>
-  <label>Punto x,y,z (m)<br>
-    <input id="cx" type="number" value="0.5" step="0.1">
-    <input id="cy" type="number" value="0" step="0.1">
-    <input id="cz" type="number" value="0" step="0.1"></label>
-  <button id="calc">Calcular E y B</button>
-  <div id="resultado">Pulsa «Calcular» para ver los valores.</div>
+  <p class="titulo">⚡ Campo electromagnético</p>
+  <div class="leyenda">
+    <div class="chip e">Azul · campo E</div>
+    <div class="chip b">Rojo · campo B</div>
+  </div>
+
+  <div class="card">
+    <h3>Añadir carga</h3>
+    <label class="campo"><span>Tipo</span>
+      <select id="tipo"><option value="0">Puntual</option><option value="0.12">Esférica (R = 0,12 m)</option></select></label>
+    <label class="campo"><span>Carga q (µC)</span>
+      <input id="q" type="number" value="2" step="any"></label>
+    <div class="campo"><span>Posición x, y, z (m)</span>
+      <div class="fila3">
+        <input id="px" type="number" value="0" step="0.1">
+        <input id="py" type="number" value="0" step="0.1">
+        <input id="pz" type="number" value="0" step="0.1">
+      </div></div>
+    <div class="campo"><span>Velocidad vx, vy, vz (m/s)</span>
+      <div class="fila3">
+        <input id="vx" type="number" value="0" step="any">
+        <input id="vy" type="number" value="0" step="any">
+        <input id="vz" type="number" value="0" step="any">
+      </div></div>
+    <div class="botones">
+      <button class="btn primario" id="add">＋ Añadir carga</button>
+      <button class="btn verde" id="dipolo">Dipolo</button>
+      <button class="btn peligro" id="clear">Borrar todo</button>
+    </div>
+    <div id="lista"></div>
+  </div>
+
+  <div class="card">
+    <h3>Visualización</h3>
+    <label class="check"><input type="checkbox" id="sup" checked> Superposición (campo total)</label>
+    <label class="check"><input type="checkbox" id="anim" checked> Animar flechas</label>
+    <label class="campo"><span>Velocidad de la animación</span>
+      <input type="range" id="vel" min="0.05" max="0.6" step="0.05" value="0.25"></label>
+  </div>
+
+  <div class="card">
+    <h3>Calcular en un punto</h3>
+    <div class="campo"><span>Punto x, y, z (m)</span>
+      <div class="fila3">
+        <input id="cx" type="number" value="0.5" step="0.1">
+        <input id="cy" type="number" value="0" step="0.1">
+        <input id="cz" type="number" value="0" step="0.1">
+      </div></div>
+    <div class="botones"><button class="btn primario" id="calc">Calcular E y B</button></div>
+    <div id="resultado">Pulsa «Calcular» para ver los valores.</div>
+  </div>
+
   <small>B lo crean solo las cargas en movimiento (válido para v ≪ c).
   Esfera: carga uniforme en volumen.</small>
 </div>
@@ -164,7 +237,7 @@ function calcular(){
   if(B.length()>0)sondaGroup.add(new THREE.ArrowHelper(B.clone().normalize(),p,0.25,ROJO,0.06,0.04));
   const vmax=Math.max(...cargas.map(c=>c.v.length()));
   out.innerHTML=
-    `<b>Punto P(${p.x}, ${p.y}, ${p.z}) m</b><br>`+
+    `<b>P(${p.x}, ${p.y}, ${p.z}) m</b><br>`+
     `<span class="azul">E</span> = (${sci(E.x)}, ${sci(E.y)}, ${sci(E.z)}) N/C<br>`+
     `|E| = <b>${sci(E.length())} N/C</b><br>`+
     `<span class="rojo">B</span> = (${sci(B.x)}, ${sci(B.y)}, ${sci(B.z)}) T<br>`+
@@ -331,9 +404,9 @@ function actualizaLista(){
   const l=document.getElementById('lista');l.innerHTML='';
   cargas.forEach((c,i)=>{
     const d=document.createElement('div');d.className='item';
-    d.innerHTML=`${c.R>0?'Esfera':'Puntual'} q=${c.q} µC en (${c.pos.x},${c.pos.y},${c.pos.z}) m`+
-      (c.v.lengthSq()?` v=(${c.v.x},${c.v.y},${c.v.z}) m/s`:'')+
-      ` <button data-i="${i}">✕</button>`;
+    d.innerHTML=`<span>${c.R>0?'Esfera':'Puntual'} q=${c.q} µC en (${c.pos.x}, ${c.pos.y}, ${c.pos.z}) m`+
+      (c.v.lengthSq()?`<br>v=(${c.v.x}, ${c.v.y}, ${c.v.z}) m/s`:'')+
+      `</span><button data-i="${i}">✕</button>`;
     l.appendChild(d);
   });
   l.querySelectorAll('button').forEach(b=>b.onclick=()=>{cargas.splice(+b.dataset.i,1);reconstruir();});
