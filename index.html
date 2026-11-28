@@ -11,22 +11,21 @@
     --texto:#eaf0fb; --suave:#9fb0cc;
   }
   *{box-sizing:border-box}
-  body{margin:0;overflow:hidden;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  body{margin:0;overflow:hidden;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+       touch-action:none}
 
-  /* Botón del menú */
   #toggle{position:absolute;top:10px;left:10px;z-index:20;padding:10px 16px;
       font-size:15px;font-weight:600;border:none;border-radius:999px;
       background:linear-gradient(135deg,#2f7bff,#1b4fd8);color:#fff;
       box-shadow:0 4px 14px rgba(21,101,255,.45);cursor:pointer}
   #toggle:active{transform:scale(.96)}
 
-  /* Panel */
   #ui{position:absolute;top:58px;left:10px;width:min(92vw,330px);max-height:calc(100% - 76px);
       overflow-y:auto;padding:12px;z-index:10;display:none;
       background:var(--fondo);color:var(--texto);font-size:13px;
       border:1px solid var(--borde);border-radius:16px;
       box-shadow:0 10px 30px rgba(0,0,0,.4);
-      -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+      -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);touch-action:pan-y}
   #ui.abierto{display:block}
   #ui::-webkit-scrollbar{width:6px}
   #ui::-webkit-scrollbar-thumb{background:rgba(255,255,255,.25);border-radius:3px}
@@ -69,6 +68,8 @@
   .item button{border:none;background:rgba(255,255,255,.15);color:#fff;border-radius:6px;
         width:24px;height:24px;cursor:pointer;flex-shrink:0}
 
+  #selInfo{padding:6px 8px;background:rgba(255,238,0,.12);border:1px solid rgba(255,238,0,.4);
+        border-radius:8px;font-size:12px;margin-bottom:4px}
   #resultado{margin-top:8px;padding:8px;background:rgba(0,0,0,.4);border:1px solid var(--borde);
         border-radius:8px;font-family:ui-monospace,Consolas,monospace;font-size:12px;line-height:1.5}
   .azul{color:var(--azul);font-weight:700}.rojo{color:var(--rojo);font-weight:700}
@@ -87,6 +88,19 @@
   <div class="leyenda">
     <div class="chip e">Azul · campo E</div>
     <div class="chip b">Rojo · campo B</div>
+  </div>
+
+  <div class="card">
+    <h3>Interacción</h3>
+    <small>Toca una carga y arrastra para moverla (en AR o con el ratón).</small>
+    <div id="selInfo" style="display:none"></div>
+    <div id="selBotones" class="botones" style="display:none">
+      <button class="btn gris" id="acercar">Acercar</button>
+      <button class="btn gris" id="alejar">Alejar</button>
+      <button class="btn verde" id="signo">Invertir signo</button>
+      <button class="btn peligro" id="eliminar">Eliminar</button>
+    </div>
+    <div class="botones"><button class="btn gris" id="recentrar">Recolocar escena aquí</button></div>
   </div>
 
   <div class="card">
@@ -168,10 +182,15 @@ const fieldGroup=new THREE.Group();world.add(fieldGroup);
 const chargeGroup=new THREE.Group();world.add(chargeGroup);
 const sondaGroup=new THREE.Group();world.add(sondaGroup);
 
-document.body.appendChild(ARButton.createButton(renderer,{
+const arBtn=ARButton.createButton(renderer,{
   optionalFeatures:['dom-overlay'],
   domOverlay:{root:document.body}
-}));
+});
+document.body.appendChild(arBtn);
+// Los toques sobre el menú y los botones no deben contar como toques sobre la escena AR
+for(const el of [ui,toggle,arBtn])
+  el.addEventListener('beforexrselect',e=>e.preventDefault());
+
 renderer.xr.addEventListener('sessionstart',()=>{
   world.position.set(0,-0.2,-1.0);world.scale.setScalar(0.6);
   scene.background=null;
@@ -180,7 +199,9 @@ renderer.xr.addEventListener('sessionend',()=>{world.position.set(0,0,0);world.s
 
 const AZUL=0x1565ff, ROJO=0xd40000;
 let cargas=[];   // q en µC, pos en m, v en m/s
+let sel=-1;      // índice de la carga seleccionada
 const K=1, MU=1; // solo para dibujar líneas (importa la forma, no la escala)
+let DS=0.02, MAXP=500; // paso y nº máximo de pasos del trazado (se reducen al arrastrar)
 
 // ---------- Campos para dibujar (unidades arbitrarias) ----------
 function campoE(p,L){
@@ -262,8 +283,8 @@ function trazar(fn,p0,dir,ds,max,stop){
 }
 
 // ---------- Animación: las flechas de las líneas se desplazan ----------
-let animLineas=[];      // {pts, cum, total, tag}
-let grupoFlechas=[];    // {mesh, arr:[{L,s0}]}
+let animLineas=[];
+let grupoFlechas=[];
 let desp=0, lastT=null, animOn=true, velAnim=0.25;
 const dummy=new THREE.Object3D();
 const flechaGeo=new THREE.ConeGeometry(0.012,0.04,10);
@@ -298,7 +319,7 @@ function posEnLinea(L,s){
   while(hi-lo>1){const mid=(lo+hi)>>1;if(cum[mid]<=s)lo=mid;else hi=mid;}
   const seg=(cum[hi]-cum[lo])||1;
   tmpP.lerpVectors(L.pts[lo],L.pts[hi],(s-cum[lo])/seg);
-  tmpD.subVectors(L.pts[hi],L.pts[lo]).normalize(); // sentido del campo
+  tmpD.subVectors(L.pts[hi],L.pts[lo]).normalize();
 }
 function actualizaFlechas(){
   for(const {mesh,arr} of grupoFlechas){
@@ -317,7 +338,7 @@ function actualizaFlechas(){
 
 function dibujaLinea(pts,color,invertir){
   if(pts.length<3)return;
-  if(invertir)pts=pts.slice().reverse(); // los puntos van en el sentido del campo
+  if(invertir)pts=pts.slice().reverse();
   const geo=new THREE.BufferGeometry().setFromPoints(pts);
   fieldGroup.add(new THREE.Line(geo,new THREE.LineBasicMaterial({color})));
   registraLinea(pts,color===AZUL?'azul':'rojo');
@@ -337,7 +358,7 @@ function reconstruir(){
   while(chargeGroup.children.length)chargeGroup.remove(chargeGroup.children[0]);
   animLineas=[];grupoFlechas=[];
 
-  for(const c of cargas){
+  cargas.forEach((c,i)=>{
     const rad=c.R>0?c.R:0.03;
     const m=new THREE.Mesh(new THREE.SphereGeometry(rad,24,24),
       new THREE.MeshStandardMaterial({color:c.q>0?0xff9900:0x00aa88,
@@ -345,7 +366,12 @@ function reconstruir(){
     m.position.copy(c.pos);chargeGroup.add(m);
     if(c.v.lengthSq()>0)
       chargeGroup.add(new THREE.ArrowHelper(c.v.clone().normalize(),c.pos,0.18,0x222222,0.05,0.03));
-  }
+    if(i===sel){ // resalte de la carga seleccionada
+      const h=new THREE.Mesh(new THREE.SphereGeometry(rad*1.5+0.02,16,12),
+        new THREE.MeshBasicMaterial({color:0xffee00,wireframe:true}));
+      h.position.copy(c.pos);chargeGroup.add(h);
+    }
+  });
 
   const sup=document.getElementById('sup').checked;
   const grupos=sup?[cargas]:cargas.map(c=>[c]);
@@ -362,7 +388,7 @@ function reconstruir(){
       for(const s of semillasEsfera(n)){
         const p0=c.pos.clone().addScaledVector(s,radio(c)*1.02);
         if(G.some(o=>o!==c&&p0.distanceTo(o.pos)<radio(o)))continue;
-        const pts=trazar(fE,p0,dir,0.02,500,(p,i)=>{
+        const pts=trazar(fE,p0,dir,DS,MAXP,(p,i)=>{
           if(p.length()>1.4)return true;
           if(i>3&&p.distanceTo(c.pos)<radio(c))return true;
           return G.some(o=>o!==c&&p.distanceTo(o.pos)<radio(o));
@@ -381,13 +407,14 @@ function reconstruir(){
         for(const z of [-0.08,0,0.08]){
           const p0=c.pos.clone().addScaledVector(perp,d).addScaledVector(eje,z);
           if(fB(p0).lengthSq()<1e-12)continue;
-          const stop=(p,i,ini)=>p.length()>1.5||(i>15&&p.distanceTo(ini)<0.025);
-          const adelante=trazar(fB,p0,1,0.02,500,stop);
-          const cerrada=adelante.length>16&&
-            adelante[adelante.length-1].distanceTo(p0)<0.03;
+          const minPasos=0.3/DS;
+          const stop=(p,i,ini)=>p.length()>1.5||(i>minPasos&&p.distanceTo(ini)<1.25*DS);
+          const adelante=trazar(fB,p0,1,DS,MAXP,stop);
+          const cerrada=adelante.length>minPasos+1&&
+            adelante[adelante.length-1].distanceTo(p0)<1.5*DS;
           let pts=adelante;
           if(!cerrada){
-            const atras=trazar(fB,p0,-1,0.02,500,stop).reverse();
+            const atras=trazar(fB,p0,-1,DS,MAXP,stop).reverse();
             pts=atras.concat(adelante.slice(1));
           }
           dibujaLinea(pts,ROJO,false);
@@ -397,6 +424,7 @@ function reconstruir(){
   }
   crearFlechas();
   actualizaLista();
+  actualizaSel();
   if(puntoSonda)calcular();
 }
 
@@ -409,7 +437,21 @@ function actualizaLista(){
       `</span><button data-i="${i}">✕</button>`;
     l.appendChild(d);
   });
-  l.querySelectorAll('button').forEach(b=>b.onclick=()=>{cargas.splice(+b.dataset.i,1);reconstruir();});
+  l.querySelectorAll('button').forEach(b=>b.onclick=()=>{
+    const i=+b.dataset.i;
+    cargas.splice(i,1);
+    if(sel===i)sel=-1;else if(sel>i)sel--;
+    reconstruir();
+  });
+}
+
+function actualizaSel(){
+  const info=document.getElementById('selInfo'), bots=document.getElementById('selBotones');
+  if(sel<0||!cargas[sel]){info.style.display='none';bots.style.display='none';return;}
+  const c=cargas[sel];
+  info.style.display='block';bots.style.display='flex';
+  info.innerHTML=`<b>Carga seleccionada</b><br>${c.R>0?'Esfera':'Puntual'}, q=${c.q} µC<br>`+
+    `Posición (${c.pos.x}, ${c.pos.y}, ${c.pos.z}) m`;
 }
 
 function g(id){return parseFloat(document.getElementById(id).value)||0;}
@@ -423,10 +465,10 @@ document.getElementById('add').onclick=()=>{
     [g('px'),g('py'),g('pz')],[g('vx'),g('vy'),g('vz')]);
 };
 document.getElementById('dipolo').onclick=()=>{
-  cargas=[];anadir(2,0,[-0.25,0,0],[0,0,0]);anadir(-2,0,[0.25,0,0],[0,0,0]);
+  cargas=[];sel=-1;anadir(2,0,[-0.25,0,0],[0,0,0]);anadir(-2,0,[0.25,0,0],[0,0,0]);
 };
 document.getElementById('clear').onclick=()=>{
-  cargas=[];puntoSonda=null;
+  cargas=[];sel=-1;puntoSonda=null;
   while(sondaGroup.children.length)sondaGroup.remove(sondaGroup.children[0]);
   document.getElementById('resultado').textContent='Pulsa «Calcular» para ver los valores.';
   reconstruir();
@@ -436,6 +478,135 @@ document.getElementById('sup').onchange=reconstruir;
 document.getElementById('anim').onchange=e=>{animOn=e.target.checked;};
 document.getElementById('vel').oninput=e=>{velAnim=parseFloat(e.target.value);};
 
+// ---------- Botones de la carga seleccionada ----------
+const r3=x=>Math.round(x*1000)/1000;
+function moverSelProfundidad(signo){
+  if(sel<0)return;
+  const cam=renderer.xr.isPresenting?renderer.xr.getCamera():camera;
+  const dirW=new THREE.Vector3();cam.getWorldDirection(dirW);
+  world.updateMatrixWorld();
+  const inv=world.matrixWorld.clone().invert();
+  const dirL=dirW.transformDirection(inv).normalize();
+  cargas[sel].pos.addScaledVector(dirL,0.05*signo);
+  const p=cargas[sel].pos;p.set(r3(p.x),r3(p.y),r3(p.z));
+  reconstruir();
+}
+document.getElementById('acercar').onclick=()=>moverSelProfundidad(-1);
+document.getElementById('alejar').onclick=()=>moverSelProfundidad(1);
+document.getElementById('signo').onclick=()=>{if(sel>=0){cargas[sel].q=-cargas[sel].q;reconstruir();}};
+document.getElementById('signo').onclick=()=>{
+  if(sel>=0){cargas[sel].q=-cargas[sel].q;reconstruir();}
+};
+document.getElementById('eliminar').onclick=()=>{
+  if(sel>=0){cargas.splice(sel,1);sel=-1;reconstruir();}
+};
+document.getElementById('recentrar').onclick=()=>{
+  if(!renderer.xr.isPresenting)return;
+  const cam=renderer.xr.getCamera();
+  const pos=new THREE.Vector3(),dir=new THREE.Vector3();
+  cam.getWorldPosition(pos);cam.getWorldDirection(dir);
+  dir.y=0;
+  if(dir.lengthSq()<1e-6)dir.set(0,0,-1);
+  dir.normalize();
+  world.position.copy(pos).addScaledVector(dir,1.0);
+  world.position.y=pos.y-0.2;
+};
+
+// ---------- Arrastrar cargas (AR con el dedo / ordenador con el ratón) ----------
+const grab={i:-1,t:0,off:new THREE.Vector3(),src:null};
+let pend=null, sucio=false, ultimaRec=0;
+const oW=new THREE.Vector3(), dW=new THREE.Vector3(), qW=new THREE.Quaternion();
+
+// Convierte un rayo del mundo a coordenadas locales de la escena
+function rayoLocal(o,d){
+  world.updateMatrixWorld(true);
+  const ol=world.worldToLocal(o.clone());
+  const dl=world.worldToLocal(o.clone().add(d)).sub(ol).normalize();
+  return {o:ol,d:dl};
+}
+// Elige la carga más cercana al rayo (con margen generoso para dedos)
+function elegir(o,d){
+  let best=-1,bd=1e9;
+  cargas.forEach((c,i)=>{
+    const v=c.pos.clone().sub(o), t=v.dot(d);
+    if(t<0)return;
+    const dist=v.sub(d.clone().multiplyScalar(t)).length();
+    const tol=Math.max(c.R,0.03)+0.08;
+    if(dist<tol&&dist<bd){bd=dist;best=i;}
+  });
+  return best;
+}
+function empezarArrastre(oWorld,dWorld){
+  const r=rayoLocal(oWorld,dWorld);
+  const i=elegir(r.o,r.d);
+  if(i<0){
+    if(sel!==-1){sel=-1;reconstruir();}
+    return false;
+  }
+  grab.i=i;
+  grab.t=cargas[i].pos.clone().sub(r.o).dot(r.d); // distancia al rayo, que se mantiene
+  grab.off.copy(cargas[i].pos).sub(r.o.clone().addScaledVector(r.d,grab.t));
+  sel=i;
+  DS=0.04;MAXP=250;sucio=true; // calidad reducida mientras se arrastra
+  return true;
+}
+function moverArrastre(oWorld,dWorld){
+  if(grab.i<0)return;
+  const r=rayoLocal(oWorld,dWorld);
+  const p=r.o.addScaledVector(r.d,grab.t).add(grab.off);
+  cargas[grab.i].pos.set(r3(p.x),r3(p.y),r3(p.z));
+  sucio=true;
+}
+function terminarArrastre(){
+  grab.i=-1;grab.src=null;
+  DS=0.02;MAXP=500;   // vuelve a la calidad completa
+  reconstruir();
+}
+
+// --- Entrada en AR: toques en pantalla (controladores 0 y 1) ---
+function rayoControlador(c){
+  c.getWorldPosition(oW);
+  c.getWorldQuaternion(qW);
+  dW.set(0,0,-1).applyQuaternion(qW).normalize();
+}
+for(const idx of [0,1]){
+  const ctrl=renderer.xr.getController(idx);
+  scene.add(ctrl);
+  ctrl.addEventListener('selectstart',()=>{if(grab.i<0&&!pend)pend=ctrl;});
+  ctrl.addEventListener('selectend',()=>{
+    if(pend===ctrl)pend=null;
+    if(grab.src===ctrl)terminarArrastre();
+  });
+}
+
+// --- Entrada en ordenador: ratón ---
+const raycaster=new THREE.Raycaster(), ndc=new THREE.Vector2();
+function rayoPuntero(e){
+  ndc.set((e.clientX/innerWidth)*2-1,-(e.clientY/innerHeight)*2+1);
+  raycaster.setFromCamera(ndc,camera);
+  return raycaster.ray;
+}
+let ptrActivo=false;
+renderer.domElement.addEventListener('pointerdown',e=>{
+  if(renderer.xr.isPresenting)return;
+  const ray=rayoPuntero(e);
+  if(empezarArrastre(ray.origin.clone(),ray.direction.clone())){
+    controls.enabled=false;ptrActivo=true;
+    renderer.domElement.setPointerCapture(e.pointerId);
+  }
+});
+renderer.domElement.addEventListener('pointermove',e=>{
+  if(!ptrActivo)return;
+  const ray=rayoPuntero(e);
+  moverArrastre(ray.origin.clone(),ray.direction.clone());
+});
+function finPuntero(){
+  if(!ptrActivo)return;
+  ptrActivo=false;controls.enabled=true;terminarArrastre();
+}
+renderer.domElement.addEventListener('pointerup',finPuntero);
+renderer.domElement.addEventListener('pointercancel',finPuntero);
+
 // Ejemplo inicial: carga de 2 µC moviéndose a 1·10^6 m/s en el eje y
 anadir(2,0,[0,0,0],[0,1e6,0]);
 
@@ -444,8 +615,20 @@ addEventListener('resize',()=>{
   renderer.setSize(innerWidth,innerHeight);
 });
 renderer.setAnimationLoop((t)=>{
+  // Gestión del arrastre en AR (la pose del dedo se lee ya dentro del fotograma)
+  if(pend){
+    rayoControlador(pend);
+    if(empezarArrastre(oW.clone(),dW.clone()))grab.src=pend;
+    pend=null;
+  }else if(grab.i>=0&&grab.src){
+    rayoControlador(grab.src);
+    moverArrastre(oW,dW);
+  }
+  // Recalcula las líneas como máximo cada ~90 ms mientras se mueve una carga
+  if(sucio&&t-ultimaRec>90){sucio=false;ultimaRec=t;reconstruir();}
+
   if(lastT!==null&&animOn){
-    desp+=Math.min((t-lastT)/1000,0.1)*velAnim; // avance en metros
+    desp+=Math.min((t-lastT)/1000,0.1)*velAnim;
     actualizaFlechas();
   }
   lastT=t;
