@@ -6,12 +6,17 @@
 <title>Campo electromagnético en RA</title>
 <style>
   body{margin:0;overflow:hidden;font-family:sans-serif}
-  #ui{position:absolute;top:0;left:0;width:240px;max-height:100%;overflow:auto;
-      background:rgba(255,255,255,.88);padding:8px;font-size:13px;z-index:10}
+  #toggle{position:absolute;top:8px;left:8px;z-index:20;padding:10px 14px;
+      font-size:15px;border:none;border-radius:8px;background:#1565ff;color:#fff;
+      box-shadow:0 2px 6px rgba(0,0,0,.3)}
+  #ui{position:absolute;top:52px;left:8px;width:250px;max-height:70%;overflow:auto;
+      background:rgba(255,255,255,.92);padding:8px;font-size:13px;z-index:10;
+      border-radius:8px;display:none}
+  #ui.abierto{display:block}
   #ui label{display:block;margin:3px 0}
   #ui input{width:60px}
   #ui select{width:120px}
-  #ui button{margin:3px 2px;padding:5px}
+  #ui button{margin:3px 2px;padding:6px}
   .item{border-top:1px solid #999;padding:3px 0}
   .azul{color:#1565ff;font-weight:bold}.rojo{color:#d40000;font-weight:bold}
 </style>
@@ -22,6 +27,7 @@
 </script>
 </head>
 <body>
+<button id="toggle">☰ Cargas</button>
 <div id="ui">
   <b>Campo electromagnético</b><br>
   <span class="azul">Azul: campo eléctrico E</span><br>
@@ -51,6 +57,12 @@
 import * as THREE from 'three';
 import {ARButton} from 'three/addons/webxr/ARButton.js';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+
+// ---------- Menú desplegable ----------
+const ui=document.getElementById('ui');
+const toggle=document.getElementById('toggle');
+if(innerWidth>700)ui.classList.add('abierto'); // abierto en ordenador, cerrado en móvil
+toggle.onclick=()=>ui.classList.toggle('abierto');
 
 const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});
 renderer.setPixelRatio(devicePixelRatio);
@@ -168,7 +180,6 @@ function reconstruir(){
     const fE=p=>campoE(p,G), fB=p=>campoB(p,G);
 
     // ---- Campo eléctrico: líneas de TODAS las cargas ----
-    // Positivas: se trazan hacia delante. Negativas: hacia atrás (llegan a ellas).
     for(const c of G){
       const dir=c.q>0?1:-1;
       const n=Math.min(32,Math.max(8,Math.round(6*Math.abs(c.q))));
